@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Geist } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
-import Providers from "@/components/Providers";
-import SiteHeader from "@/components/SiteHeader";
+import Providers from "@/components/providers/Providers";
+import SiteHeader from "@/components/layout/SiteHeader";
 import "./globals.css";
 
 const geistSans = Geist({

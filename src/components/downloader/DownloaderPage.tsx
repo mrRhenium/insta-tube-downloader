@@ -12,13 +12,13 @@ import {
 import { Alert, App, Button, Card, Empty, Input, Segmented, Skeleton, Tag, Typography } from "antd";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import OptionRow from "./OptionRow";
-import PlatformIcon from "./PlatformIcon";
-import { formatBytes, formatDuration } from "@/lib/format";
-import { MAX_DOWNLOAD_BYTES } from "@/lib/limits";
-import { PLATFORMS } from "@/lib/platforms";
-import type { DownloadOption, MediaInfo, OptionKind, Platform } from "@/lib/types";
-import { isHostOf, parseInstagram, parseYouTube } from "@/lib/validators";
+import OptionRow from "@/components/downloader/OptionRow";
+import PlatformIcon from "@/components/common/PlatformIcon";
+import { formatBytes, formatDuration } from "@/lib/utils/format";
+import { MAX_DOWNLOAD_BYTES } from "@/constants/limits";
+import { PLATFORMS } from "@/constants/platforms";
+import type { DownloadOption, MediaInfo, OptionKind, Platform } from "@/types";
+import { isHostOf, parseInstagram, parseYouTube } from "@/lib/utils/validators";
 
 const { Title, Text, Paragraph } = Typography;
 

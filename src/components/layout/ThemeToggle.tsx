@@ -2,7 +2,7 @@
 
 import { MoonFilled, SunFilled } from "@ant-design/icons";
 import { Button, Tooltip } from "antd";
-import { useTheme } from "./Providers";
+import { useTheme } from "@/components/providers/Providers";
 
 export default function ThemeToggle() {
   const { theme, toggle } = useTheme();

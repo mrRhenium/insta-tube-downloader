@@ -2,9 +2,9 @@
 
 import { DownloadOutlined, WarningOutlined } from "@ant-design/icons";
 import { Button, Tag, Typography } from "antd";
-import { formatBytes } from "@/lib/format";
-import { MAX_DOWNLOAD_BYTES } from "@/lib/limits";
-import type { DownloadOption } from "@/lib/types";
+import { formatBytes } from "@/lib/utils/format";
+import { MAX_DOWNLOAD_BYTES } from "@/constants/limits";
+import type { DownloadOption } from "@/types";
 
 export default function OptionRow({
   option,

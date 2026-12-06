@@ -1,10 +1,10 @@
-import { jsonError } from "@/lib/api";
-import { AppError } from "@/lib/errors";
-import { resolveInstagram } from "@/lib/instagram";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
-import type { Platform } from "@/lib/types";
-import { parseInstagram, parseYouTube } from "@/lib/validators";
-import { resolveYouTube } from "@/lib/youtube";
+import { jsonError } from "@/lib/server/api";
+import { AppError } from "@/lib/server/errors";
+import { resolveInstagram } from "@/lib/server/instagram";
+import { clientIp, rateLimit } from "@/lib/server/rate-limit";
+import type { Platform } from "@/types";
+import { parseInstagram, parseYouTube } from "@/lib/utils/validators";
+import { resolveYouTube } from "@/lib/server/youtube";
 
 export const maxDuration = 60;
 

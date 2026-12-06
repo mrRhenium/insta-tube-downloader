@@ -1,4 +1,4 @@
-import { AppError } from "./errors";
+import { AppError } from "@/lib/server/errors";
 
 export function jsonError(err: unknown) {
   if (err instanceof AppError) {

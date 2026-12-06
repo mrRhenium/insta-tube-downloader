@@ -1,10 +1,10 @@
-import { jsonError } from "@/lib/api";
-import { AppError } from "@/lib/errors";
-import { resolveInstagram } from "@/lib/instagram";
-import { MAX_DOWNLOAD_BYTES } from "@/lib/limits";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { contentDisposition, probe, safeFileName, streamRanged, YT_USER_AGENT } from "@/lib/stream";
-import { resolveYouTube } from "@/lib/youtube";
+import { jsonError } from "@/lib/server/api";
+import { AppError } from "@/lib/server/errors";
+import { resolveInstagram } from "@/lib/server/instagram";
+import { MAX_DOWNLOAD_BYTES } from "@/constants/limits";
+import { clientIp, rateLimit } from "@/lib/server/rate-limit";
+import { contentDisposition, probe, safeFileName, streamRanged, YT_USER_AGENT } from "@/lib/server/stream";
+import { resolveYouTube } from "@/lib/server/youtube";
 
 export const maxDuration = 300;
 

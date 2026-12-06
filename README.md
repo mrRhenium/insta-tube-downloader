@@ -18,11 +18,33 @@ npm run dev        # http://localhost:3000  (open it from your phone via your LA
 Push the repo and import it in Vercel. No environment variables are needed.
 `/api/download` sets `maxDuration = 300` (needs Vercel Fluid compute, which is the default on new projects).
 
+## Project structure
+
+```
+src/
+├── app/                    # Routes (App Router)
+│   ├── layout.tsx, page.tsx, globals.css
+│   ├── youtube/, instagram/        # Downloader pages
+│   └── api/info, api/download      # Route handlers
+├── components/
+│   ├── layout/             # SiteHeader, ThemeToggle
+│   ├── home/               # Home page content
+│   ├── downloader/         # DownloaderPage, OptionRow
+│   ├── common/             # PlatformIcon
+│   └── providers/          # Ant Design + theme provider
+├── constants/              # limits.ts (250 MB), platforms.ts
+├── lib/
+│   ├── server/             # youtube, instagram, stream, cache, rate-limit, errors
+│   └── utils/              # format, validators (shared client/server)
+└── types/                  # Shared TypeScript types
+public/assets/              # Logo / favicon source images
+```
+
 ## How downloads work
 
 - `GET /api/info?platform=…&url=…` returns title, thumbnail and every available option.
 - `GET /api/download?platform=…&id=…&opt=…` streams the file through the server in 8 MB ranged chunks (nothing is stored). `&check=1` only validates and returns the size, so the UI can show errors as toasts before the browser download starts.
-- Files **over 250 MB** are refused (`lib/limits.ts`); the UI shows a toast asking for a lower quality.
+- Files **over 250 MB** are refused (`src/constants/limits.ts`); the UI shows a toast asking for a lower quality.
 
 ## Known limitations (by design of the no-ffmpeg approach)
 

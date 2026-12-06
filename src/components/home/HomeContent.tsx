@@ -3,9 +3,9 @@
 import { ArrowRightOutlined, CheckCircleFilled } from "@ant-design/icons";
 import { Card, Tag, Typography } from "antd";
 import Link from "next/link";
-import PlatformIcon from "./PlatformIcon";
-import { PLATFORMS } from "@/lib/platforms";
-import type { Platform } from "@/lib/types";
+import PlatformIcon from "@/components/common/PlatformIcon";
+import { PLATFORMS } from "@/constants/platforms";
+import type { Platform } from "@/types";
 
 const { Title, Paragraph, Text } = Typography;
 

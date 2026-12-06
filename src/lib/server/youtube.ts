@@ -1,8 +1,8 @@
 import { Innertube } from "youtubei.js";
-import { TTLCache } from "./cache";
-import { AppError } from "./errors";
-import { probeDeep, YT_USER_AGENT } from "./stream";
-import type { DownloadOption, MediaInfo } from "./types";
+import { TTLCache } from "@/lib/server/cache";
+import { AppError } from "@/lib/server/errors";
+import { probeDeep, YT_USER_AGENT } from "@/lib/server/stream";
+import type { DownloadOption, MediaInfo } from "@/types";
 
 export interface ResolvedSource {
   url: string;

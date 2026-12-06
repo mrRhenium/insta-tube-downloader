@@ -1,7 +1,7 @@
-import { TTLCache } from "./cache";
-import { AppError } from "./errors";
-import { probe } from "./stream";
-import type { DownloadOption, MediaInfo } from "./types";
+import { TTLCache } from "@/lib/server/cache";
+import { AppError } from "@/lib/server/errors";
+import { probe } from "@/lib/server/stream";
+import type { DownloadOption, MediaInfo } from "@/types";
 
 export interface InstagramSource {
   url: string;
