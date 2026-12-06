@@ -135,6 +135,14 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
 
     setBusyId(option.id);
     const qs = new URLSearchParams({ platform, id: info.id, opt: option.id });
+    if (option.src) {
+      // Hand back the link we already found so the server doesn't have to ask the platform again.
+      qs.set("src", option.src);
+      qs.set("ext", option.ext);
+      qs.set("title", info.title);
+      qs.set("label", option.label);
+      if (option.transform) qs.set("tf", "audio");
+    }
     try {
       const res = await fetch(`/api/download?${qs}&check=1`);
       const data = await res.json().catch(() => ({}));

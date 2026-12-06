@@ -1,4 +1,5 @@
 import { jsonError } from "@/lib/server/api";
+import { isAllowedMediaUrl } from "@/lib/server/media-hosts";
 import { AppError } from "@/lib/server/errors";
 import { resolveInstagram } from "@/lib/server/instagram";
 import { getExtractedAudio } from "@/lib/server/audio";
@@ -12,6 +13,45 @@ export const maxDuration = 300;
 const YT_ID = /^[\w-]{11}$/;
 const IG_CODE = /^[\w-]{5,30}$/;
 const OPT = /^[\w-]{1,20}$/;
+
+interface Picked {
+  source: {
+    url: string;
+    size: number | null;
+    ext: string;
+    mime: string;
+    transform?: "extract-audio";
+    option: { label: string };
+  };
+  title: string;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  mp4: "video/mp4",
+  m4a: "audio/mp4",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  jpg: "image/jpeg",
+};
+
+/** The page passes back the direct media link it already found, so we don't ask the platform twice. */
+function readDirectParams(params: URLSearchParams): Picked | null {
+  const src = params.get("src");
+  const ext = (params.get("ext") ?? "").toLowerCase();
+  if (!src || !isAllowedMediaUrl(src) || !MIME_BY_EXT[ext]) return null;
+  const transform = params.get("tf") === "audio" ? "extract-audio" : undefined;
+  return {
+    source: {
+      url: src,
+      size: null,
+      ext,
+      mime: MIME_BY_EXT[ext],
+      transform,
+      option: { label: (params.get("label") ?? "Download").slice(0, 40) },
+    },
+    title: (params.get("title") ?? "download").slice(0, 200),
+  };
+}
 
 function mb(bytes: number) {
   return `${Math.round(bytes / 1024 / 1024)} MB`;
@@ -30,31 +70,50 @@ export async function GET(req: Request) {
     }
     if (!OPT.test(opt)) throw new AppError("Invalid format.", 400, "bad_option");
 
-    let source;
-    let title: string;
-    let userAgent: string | undefined;
+    const direct = readDirectParams(searchParams);
+    const userAgent: string | undefined = platform === "youtube" ? YT_USER_AGENT : undefined;
 
     if (platform === "youtube") {
       if (!YT_ID.test(id)) throw new AppError("Invalid video id.", 400, "bad_id");
-      const resolved = await resolveYouTube(id);
-      source = resolved.sources.get(opt);
-      title = resolved.info.title;
-      userAgent = YT_USER_AGENT;
     } else if (platform === "instagram") {
       if (!IG_CODE.test(id)) throw new AppError("Invalid post id.", 400, "bad_id");
-      const resolved = await resolveInstagram(id);
-      source = resolved.sources.get(opt);
-      title = resolved.info.title;
     } else {
       throw new AppError("Unknown platform.", 400, "bad_platform");
     }
 
-    if (!source) {
-      throw new AppError("That quality is no longer available. Fetch the link again.", 404, "bad_option");
-    }
-    const label = source.option.label;
+    // Looks the file up again from scratch (used when no direct link was sent, or it stopped working).
+    const resolveAgain = async (): Promise<Picked> => {
+      if (platform === "youtube") {
+        const resolved = await resolveYouTube(id);
+        const found = resolved.sources.get(opt);
+        if (!found) throw new AppError("That quality is no longer available. Fetch the link again.", 404, "bad_option");
+        return { source: found, title: resolved.info.title };
+      }
+      const resolved = await resolveInstagram(id);
+      const found = resolved.sources.get(opt);
+      if (!found) throw new AppError("That quality is no longer available. Fetch the link again.", 404, "bad_option");
+      return { source: found, title: resolved.info.title };
+    };
 
-    const { total } = await probe(source.url, userAgent);
+    let picked: Picked;
+    let probed;
+    if (direct) {
+      picked = direct;
+      try {
+        probed = await probe(picked.source.url, userAgent);
+      } catch {
+        // The direct link may have expired or be tied to another server; look it up again once.
+        picked = await resolveAgain();
+        probed = await probe(picked.source.url, userAgent);
+      }
+    } else {
+      picked = await resolveAgain();
+      probed = await probe(picked.source.url, userAgent);
+    }
+
+    const { source, title } = picked;
+    const label = source.option.label;
+    const { total } = probed;
     const size = total ?? source.size;
 
     if (size != null && size > MAX_DOWNLOAD_BYTES) {

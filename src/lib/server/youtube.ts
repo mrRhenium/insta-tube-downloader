@@ -245,6 +245,11 @@ export async function resolveYouTube(id: string, isMusic = false): Promise<Resol
     }
   }
 
+  for (const s of sources.values()) {
+    s.option.src = s.url;
+    if (s.transform) s.option.transform = s.transform;
+  }
+
   const options = [...sources.values()].map((s) => s.option);
   if (options.length === 0) {
     throw new AppError(

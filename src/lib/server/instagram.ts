@@ -24,24 +24,38 @@ const USER_AGENT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+async function fetchEmbed(code: string, kind: "reel" | "p"): Promise<string> {
+  const res = await fetch(`https://www.instagram.com/${kind}/${code}/embed/captioned/`, {
+    headers: { "user-agent": USER_AGENT, "accept-language": "en-US,en;q=0.9" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 404) throw new AppError("This post wasn't found. Check the link.", 404, "ig_missing");
+  if (!res.ok) throw new AppError("Instagram didn't respond. Please try again.", 502, "ig_error");
+  return res.text();
+}
+
 async function loadMedia(code: string): Promise<any> {
-  let html: string;
-  try {
-    const res = await fetch(`https://www.instagram.com/reel/${code}/embed/captioned/`, {
-      headers: { "user-agent": USER_AGENT, "accept-language": "en-US,en;q=0.9" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (res.status === 404) throw new AppError("This post wasn't found. Check the link.", 404, "ig_missing");
-    if (!res.ok) throw new AppError("Instagram didn't respond. Please try again.", 502, "ig_error");
-    html = await res.text();
-  } catch (err) {
-    if (err instanceof AppError) throw err;
-    throw new AppError("Couldn't reach Instagram. Please try again in a moment.", 502, "ig_unreachable");
+  let html = "";
+  let match: RegExpMatchArray | null = null;
+
+  // Instagram sometimes answers a server without the post data; a retry (alternating the
+  // /reel/ and /p/ embed forms) usually gets it.
+  for (let attempt = 0; attempt < 4 && !match; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+    try {
+      html = await fetchEmbed(code, attempt % 2 === 0 ? "reel" : "p");
+      match = html.match(/"contextJSON":"((?:[^"\\]|\\.)*)"/);
+    } catch (err) {
+      if (err instanceof AppError && err.code === "ig_missing") throw err;
+      if (attempt === 3) {
+        if (err instanceof AppError) throw err;
+        throw new AppError("Couldn't reach Instagram. Please try again in a moment.", 502, "ig_unreachable");
+      }
+    }
   }
 
-  const m = html.match(/"contextJSON":"((?:[^"\\]|\\.)*)"/);
-  if (!m) {
+  if (!match) {
     throw new AppError(
       "Instagram didn't return this post. It may be private, deleted, or Instagram is blocking our server.",
       404,
@@ -49,7 +63,7 @@ async function loadMedia(code: string): Promise<any> {
     );
   }
   try {
-    const ctx = JSON.parse(JSON.parse(`"${m[1]}"`));
+    const ctx = JSON.parse(JSON.parse(`"${match[1]}"`));
     const media = ctx?.gql_data?.shortcode_media;
     if (!media) throw new Error("no media");
     return media;
@@ -146,6 +160,11 @@ export async function resolveInstagram(code: string): Promise<ResolvedInstagram>
         note: "AAC · extracted from the reel",
       },
     });
+  }
+
+  for (const s of sources.values()) {
+    s.option.src = s.url;
+    if (s.transform) s.option.transform = s.transform;
   }
 
   const options = [...sources.values()].map((s) => s.option);

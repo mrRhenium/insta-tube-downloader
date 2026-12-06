@@ -17,6 +17,14 @@ export interface DownloadOption {
   hasAudio: boolean;
   /** Extra short note shown under the label. */
   note?: string;
+  /**
+   * Direct media link found while reading the post. It is sent back to /api/download so the
+   * server doesn't have to ask Instagram/YouTube a second time (each API route runs as its own
+   * serverless function and can't see the other one's memory).
+   */
+  src?: string;
+  /** Set when the file is produced from `src` (audio pulled out of a video). */
+  transform?: "extract-audio";
 }
 
 export interface MediaInfo {
