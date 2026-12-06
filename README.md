@@ -1,0 +1,34 @@
+# InstaTube Downloader
+
+Mobile-first Next.js app to download **YouTube / YouTube Music** videos and audio, and **Instagram Reels/posts**, by pasting a link.
+
+- Home → choose **YouTube** or **Instagram** → paste link → pick a quality → download.
+- UI: [Ant Design](https://ant.design) (dark theme) + Tailwind utilities for layout.
+- Extraction: pure JavaScript (`youtubei.js` for YouTube, Instagram embed page parsing). **No yt-dlp / ffmpeg**, so it runs on Vercel.
+
+## Run locally
+
+```bash
+npm install
+npm run dev        # http://localhost:3000  (open it from your phone via your LAN IP)
+```
+
+## Deploy to Vercel
+
+Push the repo and import it in Vercel. No environment variables are needed.
+`/api/download` sets `maxDuration = 300` (needs Vercel Fluid compute, which is the default on new projects).
+
+## How downloads work
+
+- `GET /api/info?platform=…&url=…` returns title, thumbnail and every available option.
+- `GET /api/download?platform=…&id=…&opt=…` streams the file through the server in 8 MB ranged chunks (nothing is stored). `&check=1` only validates and returns the size, so the UI can show errors as toasts before the browser download starts.
+- Files **over 250 MB** are refused (`lib/limits.ts`); the UI shows a toast asking for a lower quality.
+
+## Known limitations (by design of the no-ffmpeg approach)
+
+- YouTube only serves **360p with sound** as a single file. 480p–4K are **video-only** (clearly labelled); use the Audio tab for sound.
+- Audio is **M4A (AAC)** or WebM (Opus), not converted to MP3.
+- Instagram: public posts only, single original quality, no audio-only.
+- YouTube/Instagram may block datacenter IPs (including Vercel's) at times, which shows a friendly error. This is not fixable in pure JS.
+- Please respect creators and each platform's terms. Download only what you have rights to.
+# InstaTubeDownloader
