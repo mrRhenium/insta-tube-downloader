@@ -66,6 +66,10 @@ If the API is unreachable, out of credits or the key is wrong, YouTube falls bac
 Only small JSON replies go through RapidAPI (anything over 1 MB is refused); files are fetched from the links in those replies, so
 RapidAPI's bandwidth allowance is not used.
 
+## Install as an app (PWA)
+
+The site is an installable PWA: `src/app/manifest.ts` (name, icons, shortcuts), `public/sw.js` (offline screen + static-file cache; never touches `/api/*`), `src/app/offline/page.tsx`, and an **Install** button in the header (`src/components/pwa/InstallButton.tsx`). The service worker is registered in production builds only. On Android/desktop Chrome the button opens the install dialog; on iPhone it shows the "Add to Home Screen" steps. Installing needs HTTPS (Vercel provides it). To refresh cached files after a change, bump `VERSION` in `public/sw.js`.
+
 ## How downloads work
 
 - `GET /api/info?platform=…&url=…` returns title, thumbnail and every available option.

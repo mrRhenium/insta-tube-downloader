@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import ThemeToggle from "@/components/layout/ThemeToggle";
+import InstallButton from "@/components/pwa/InstallButton";
 
 export default function SiteHeader() {
   return (
@@ -12,7 +13,10 @@ export default function SiteHeader() {
             Insta<span className="text-[#ff3d6e]">Tube</span>
           </span>
         </Link>
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <InstallButton />
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   );

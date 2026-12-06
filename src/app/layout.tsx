@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import Providers from "@/components/providers/Providers";
 import SiteHeader from "@/components/layout/SiteHeader";
+import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,6 +13,9 @@ const geistSans = Geist({
 });
 
 export const metadata: Metadata = {
+  applicationName: "InstaTube",
+  appleWebApp: { capable: true, title: "InstaTube", statusBarStyle: "default" },
+  formatDetection: { telephone: false },
   title: {
     default: "InstaTube – YouTube & Instagram downloader",
     template: "%s · InstaTube",
@@ -43,6 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </div>
           </Providers>
         </AntdRegistry>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );
