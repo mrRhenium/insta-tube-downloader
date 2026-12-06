@@ -40,15 +40,37 @@ src/
 public/assets/              # Logo / favicon source images
 ```
 
+## RapidAPI setup (recommended)
+
+YouTube and Instagram often block requests that come from cloud servers such as Vercel. The app therefore uses the
+[Auto Download All In One](https://rapidapi.com/coder2077/api/instagram-tiktok-youtube-downloader) API on RapidAPI when a key is configured.
+
+1. Subscribe to the API's free **Basic** plan on RapidAPI.
+2. Copy `.env.example` to `.env.local` and set `RAPIDAPI_KEY`. On Vercel, add the same variable under
+   *Settings -> Environment Variables* and **redeploy**.
+
+How it is used (free plan: 1,000 credits / month, hard limit):
+
+| Action | Call | Credits |
+|---|---|---|
+| Paste a YouTube link | `GET /youtube/info` (quality list + sizes) | 2 |
+| Tap Download on YouTube | `POST /youtube/download` (one quality, or MP3) | 15 |
+| Instagram, only if Instagram refuses our server | `GET /fetch` | ~2 |
+
+So the free plan covers roughly 55-60 YouTube downloads a month. Instagram is read directly first (free); the API is only a backup.
+If the API is unreachable, out of credits or the key is wrong, YouTube falls back to direct extraction automatically.
+Only small JSON replies go through RapidAPI (anything over 1 MB is refused); files are fetched from the links in those replies, so
+RapidAPI's bandwidth allowance is not used.
+
 ## How downloads work
 
 - `GET /api/info?platform=…&url=…` returns title, thumbnail and every available option.
-- `GET /api/download?platform=…&id=…&opt=…` streams the file through the server in 8 MB ranged chunks (nothing is stored). `&check=1` only validates and returns the size, so the UI can show errors as toasts before the browser download starts.
-- Files **over 250 MB** are refused (`src/constants/limits.ts`); the UI shows a toast asking for a lower quality.
+- `GET /api/download?...&check=1` validates a download and returns either the size, or (for API downloads) a ready file link that the browser opens directly.
+- Without the API, files are streamed through the server in ranged chunks (nothing is stored). Files **over 250 MB** are refused (`src/constants/limits.ts`).
 
 ## Known limitations (by design of the no-ffmpeg approach)
 
-- YouTube only serves **360p with sound** as a single file. Higher qualities are video-only (clearly labelled) and YouTube often refuses them to servers, so many videos show only 360p.
+- Without the API, YouTube only serves **360p with sound** as a single file. Higher qualities are video-only (clearly labelled) and YouTube often refuses them to servers, so many videos show only 360p.
 - **Audio** is either a direct M4A/WebM stream, or (when YouTube blocks those) the audio track **extracted from the 360p file** and saved as M4A. Extraction copies the AAC audio without re-encoding (via `mediabunny`); nothing is converted to MP3.
 - Instagram: public posts only, single original quality. "Audio only" is extracted from the reel's video file.
 - YouTube/Instagram may block datacenter IPs (including Vercel's) at times, which shows a friendly error.

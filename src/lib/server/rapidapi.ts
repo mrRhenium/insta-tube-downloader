@@ -1,0 +1,255 @@
+import { TTLCache } from "@/lib/server/cache";
+import { AppError } from "@/lib/server/errors";
+import type { DownloadOption, MediaInfo } from "@/types";
+
+/**
+ * Client for the "Auto Download All In One" API on RapidAPI.
+ *
+ *   GET  /youtube/info?url=…     list of qualities + sizes           (2 credits)
+ *   POST /youtube/download       { url, format } -> signed file link (15 credits)
+ *   GET  /fetch?url=…            Instagram media links               (about 2 credits)
+ *
+ * Only the small JSON replies go through RapidAPI. The files themselves come from the links in
+ * those replies, so they don't count against RapidAPI's bandwidth allowance.
+ */
+
+const HOST = process.env.RAPIDAPI_HOST || "instagram-tiktok-youtube-downloader.p.rapidapi.com";
+const MAX_REPLY_BYTES = 1024 * 1024; // refuse anything bigger, so a file can never stream through RapidAPI
+const LOW_CREDITS = 20;
+
+export const rapidApiEnabled = () => Boolean(process.env.RAPIDAPI_KEY);
+
+/** The API can't be used right now (quota used up, bad key, network). Callers fall back to other methods. */
+export class ApiUnavailable extends Error {}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+async function readCapped(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_REPLY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new ApiUnavailable("API reply was unexpectedly large");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
+async function call(
+  path: string,
+  init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number } = {},
+): Promise<{ status: number; data: any }> {
+  const key = process.env.RAPIDAPI_KEY;
+  if (!key) throw new ApiUnavailable("RAPIDAPI_KEY is not set");
+
+  let res: Response;
+  try {
+    res = await fetch(`https://${HOST}${path}`, {
+      method: init.method ?? "GET",
+      headers: {
+        "x-rapidapi-key": key,
+        "x-rapidapi-host": HOST,
+        ...(init.body ? { "content-type": "application/json" } : {}),
+      },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
+    });
+  } catch {
+    throw new ApiUnavailable("Could not reach the API");
+  }
+
+  const header = res.headers.get("x-ratelimit-credits-remaining");
+  const remaining = header == null ? NaN : Number(header);
+  if (Number.isFinite(remaining) && remaining < LOW_CREDITS * 5) {
+    console.warn(`[rapidapi] only ${remaining} credits left this month`);
+  }
+
+  // Quota used up, wrong key, not subscribed, or the API itself is failing: let callers fall back.
+  if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
+    await res.body?.cancel().catch(() => {});
+    console.error(`[rapidapi] ${path.split("?")[0]} -> ${res.status} (credits left: ${Number.isFinite(remaining) ? remaining : "unknown"})`);
+    throw new ApiUnavailable(`API answered ${res.status}`);
+  }
+
+  const text = await readCapped(res);
+  let data: any = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    /* not JSON */
+  }
+  return { status: res.status, data };
+}
+
+/* ------------------------------- YouTube ------------------------------- */
+
+const infoCache = new TTLCache<MediaInfo>(10 * 60_000, 100);
+const downloadCache = new TTLCache<string>(5 * 60_000, 200);
+
+const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+const heightOf = (label: string) => parseInt(label, 10) || 0;
+
+export async function rapidYouTubeInfo(id: string, isMusic = false): Promise<MediaInfo> {
+  const withMusic = (info: MediaInfo): MediaInfo => ({ ...info, isMusic, defaultKind: isMusic ? "audio" : "video" });
+
+  const hit = infoCache.get(id);
+  if (hit) return withMusic(hit);
+
+  const { status, data } = await call(`/youtube/info?url=${encodeURIComponent(watchUrl(id))}`);
+  if (status >= 400 || !data?.ok) {
+    throw new AppError(
+      "Couldn't find this video. It may be private, deleted, age-restricted or unavailable.",
+      404,
+      "yt_unavailable",
+    );
+  }
+
+  const seen = new Set<string>();
+  const videos: DownloadOption[] = [];
+  let audio: DownloadOption | null = null;
+
+  for (const f of Array.isArray(data.formats) ? data.formats : []) {
+    const format = String(f?.format ?? "");
+    if (!/^\w{1,12}$/.test(format) || seen.has(format)) continue;
+    seen.add(format);
+    const size = Number(f.filesize) > 0 ? Number(f.filesize) : null;
+    if (f.type === "audio") {
+      audio = {
+        id: `r_${format}`,
+        kind: "audio",
+        label: "256 kbps",
+        ext: "mp3",
+        size,
+        hasAudio: true,
+        note: "MP3 · best quality",
+      };
+    } else if (f.type === "video") {
+      videos.push({
+        id: `r_${format}`,
+        kind: "video",
+        label: format,
+        ext: "mp4",
+        size,
+        hasAudio: true,
+        note: "Video + sound · MP4",
+      });
+    }
+  }
+
+  videos.sort((a, b) => heightOf(b.label) - heightOf(a.label));
+  const options = audio ? [...videos, audio] : videos;
+  if (options.length === 0) {
+    throw new AppError("No downloadable formats were found for this video.", 404, "yt_no_formats");
+  }
+
+  const thumb: string | null = data.thumbnails?.max ?? data.thumbnail ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  const info: MediaInfo = {
+    platform: "youtube",
+    id,
+    title: String(data.title ?? "Untitled"),
+    author: String(data.author ?? ""),
+    duration: Number(data.duration) > 0 ? Number(data.duration) : null,
+    thumbnail: thumb,
+    options,
+    defaultKind: "video",
+  };
+  infoCache.set(id, info);
+  return withMusic(info);
+}
+
+/** Asks the API to prepare one quality and returns the signed file link (15 credits, cached briefly). */
+export async function rapidYouTubeDownload(id: string, format: string): Promise<string> {
+  if (!/^\w{1,12}$/.test(format)) throw new AppError("Invalid format.", 400, "bad_option");
+
+  const cacheKey = `${id}:${format}`;
+  const hit = downloadCache.get(cacheKey);
+  if (hit) return hit;
+
+  let result;
+  try {
+    result = await call("/youtube/download", {
+      method: "POST",
+      body: { url: watchUrl(id), format },
+      timeoutMs: 90_000,
+    });
+  } catch {
+    throw new AppError(
+      "The download service is busy or out of monthly quota. Please try again later.",
+      503,
+      "api_unavailable",
+    );
+  }
+
+  const link: unknown = result.data?.download_url;
+  if (result.status >= 400 || !result.data?.ok || typeof link !== "string") {
+    throw new AppError("Couldn't prepare this quality. Try another one.", 502, "api_failed");
+  }
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".fastsaver.io")) throw new Error("host");
+  } catch {
+    throw new AppError("The download service returned an unexpected link.", 502, "api_failed");
+  }
+
+  downloadCache.set(cacheKey, link);
+  return link;
+}
+
+/* ------------------------------ Instagram ------------------------------ */
+
+export interface ApiInstagramMedia {
+  title: string;
+  author: string;
+  duration: number | null;
+  thumbnail: string | null;
+  items: Array<{ id: string; kind: "video" | "image"; label: string; url: string }>;
+}
+
+export async function rapidInstagram(code: string): Promise<ApiInstagramMedia> {
+  const { status, data } = await call(
+    `/fetch?url=${encodeURIComponent(`https://www.instagram.com/p/${code}/`)}`,
+  );
+  if (status >= 400 || !data?.ok) {
+    throw new AppError("This post is private, deleted or unavailable.", 404, "ig_private");
+  }
+
+  const kindOf = (t: unknown): "video" | "image" => (String(t).toLowerCase() === "video" ? "video" : "image");
+  const items: ApiInstagramMedia["items"] = [];
+
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    data.items.forEach((it: any, i: number) => {
+      const url = it?.download_url ?? it?.url;
+      if (typeof url !== "string") return;
+      const kind = kindOf(it.type);
+      items.push({ id: `item-${i}`, kind, label: `${kind === "video" ? "Video" : "Photo"} ${i + 1}`, url });
+    });
+  } else if (typeof data.download_url === "string") {
+    const kind = kindOf(data.type);
+    items.push({ id: kind === "video" ? "video" : "image", kind, label: kind === "video" ? "Original quality" : "Photo", url: data.download_url });
+    if (kind === "video" && typeof data.thumbnail_url === "string") {
+      items.push({ id: "image", kind: "image", label: "Cover image", url: data.thumbnail_url });
+    }
+  }
+
+  if (items.length === 0) throw new AppError("No downloadable media was found in this post.", 404, "ig_no_media");
+
+  const caption = typeof data.caption === "string" ? data.caption : "";
+  return {
+    title:
+      caption.split("\n")[0].trim().slice(0, 110) ||
+      (items.some((i) => i.kind === "video") ? "Instagram Reel" : "Instagram post"),
+    author: typeof data.author === "string" ? data.author : "",
+    duration: Number(data.duration) > 0 ? Number(data.duration) : null,
+    thumbnail: typeof data.thumbnail_url === "string" ? data.thumbnail_url : null,
+    items,
+  };
+}

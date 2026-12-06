@@ -1,5 +1,6 @@
 import { jsonError } from "@/lib/server/api";
 import { isAllowedMediaUrl } from "@/lib/server/media-hosts";
+import { rapidYouTubeDownload } from "@/lib/server/rapidapi";
 import { AppError } from "@/lib/server/errors";
 import { resolveInstagram } from "@/lib/server/instagram";
 import { getExtractedAudio } from "@/lib/server/audio";
@@ -69,6 +70,22 @@ export async function GET(req: Request) {
       throw new AppError("Too many downloads. Please wait a minute and try again.", 429, "rate_limited");
     }
     if (!OPT.test(opt)) throw new AppError("Invalid format.", 400, "bad_option");
+
+
+    // Options from the RapidAPI service ("r_…"): ask it for one signed file link and let the browser
+    // download straight from that link (nothing is streamed through this server).
+    if (platform === "youtube" && opt.startsWith("r_")) {
+      if (!YT_ID.test(id)) throw new AppError("Invalid video id.", 400, "bad_id");
+      // Each of these costs API credits, so keep a tight per-visitor limit.
+      if (!rateLimit(`api-dl:${clientIp(req)}`, 10, 60 * 60_000)) {
+        throw new AppError("You've reached the hourly download limit. Please try again later.", 429, "rate_limited");
+      }
+      const downloadUrl = await rapidYouTubeDownload(id, opt.slice(2));
+      if (checkOnly) {
+        return Response.json({ ok: true, downloadUrl }, { headers: { "cache-control": "no-store" } });
+      }
+      return Response.redirect(downloadUrl, 302);
+    }
 
     const direct = readDirectParams(searchParams);
     const userAgent: string | undefined = platform === "youtube" ? YT_USER_AGENT : undefined;

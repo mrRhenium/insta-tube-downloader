@@ -1,5 +1,6 @@
 import { TTLCache } from "@/lib/server/cache";
 import { AppError } from "@/lib/server/errors";
+import { rapidApiEnabled, rapidInstagram } from "@/lib/server/rapidapi";
 import { probe } from "@/lib/server/stream";
 import type { DownloadOption, MediaInfo } from "@/types";
 
@@ -84,20 +85,23 @@ async function safeProbe(url: string): Promise<number | null> {
   }
 }
 
-export async function resolveInstagram(code: string): Promise<ResolvedInstagram> {
-  const cached = cache.get(code);
-  if (cached) return cached;
+interface Normalized {
+  title: string;
+  author: string;
+  duration: number | null;
+  thumbnail: string | null;
+  raw: Array<{ id: string; kind: "video" | "image"; label: string; url: string }>;
+}
 
-  const media = await loadMedia(code);
+/** Turns Instagram's embed data into our simple shape. */
+function fromEmbed(media: any): Normalized {
   const caption: string = media.edge_media_to_caption?.edges?.[0]?.node?.text ?? "";
   const author: string = media.owner?.username ?? "";
   const title =
     caption.split("\n")[0].trim().slice(0, 110) ||
     (media.is_video ? `Instagram Reel${author ? ` by @${author}` : ""}` : `Instagram post${author ? ` by @${author}` : ""}`);
 
-  type Raw = { id: string; kind: "video" | "image"; label: string; url: string };
-  const raw: Raw[] = [];
-
+  const raw: Normalized["raw"] = [];
   const children: any[] = media.edge_sidecar_to_children?.edges?.map((e: any) => e.node) ?? [];
   if (children.length > 0) {
     children.forEach((c, i) => {
@@ -109,14 +113,48 @@ export async function resolveInstagram(code: string): Promise<ResolvedInstagram>
       raw.push({ id: "video", kind: "video", label: "Original quality", url: media.video_url });
     }
     if (media.display_url) {
-      raw.push({
-        id: "image",
-        kind: "image",
-        label: media.is_video ? "Cover image" : "Photo",
-        url: media.display_url,
-      });
+      raw.push({ id: "image", kind: "image", label: media.is_video ? "Cover image" : "Photo", url: media.display_url });
     }
   }
+
+  return {
+    title,
+    author: author ? `@${author}` : "",
+    duration: media.video_duration ? Number(media.video_duration) : null,
+    thumbnail: media.display_url ?? null,
+    raw,
+  };
+}
+
+/**
+ * Reads the post straight from Instagram first (free). If Instagram refuses our server,
+ * the RapidAPI service is used as a backup when a key is configured.
+ */
+async function loadNormalized(code: string): Promise<Normalized> {
+  try {
+    return fromEmbed(await loadMedia(code));
+  } catch (err) {
+    if (!rapidApiEnabled()) throw err;
+    try {
+      const api = await rapidInstagram(code);
+      return {
+        title: api.title,
+        author: api.author ? `@${api.author.replace(/^@/, "")}` : "",
+        duration: api.duration,
+        thumbnail: api.thumbnail,
+        raw: api.items,
+      };
+    } catch {
+      throw err;
+    }
+  }
+}
+
+export async function resolveInstagram(code: string): Promise<ResolvedInstagram> {
+  const cached = cache.get(code);
+  if (cached) return cached;
+
+  const { title, author, duration, thumbnail, raw } = await loadNormalized(code);
 
   if (raw.length === 0) {
     throw new AppError("No downloadable media was found in this post.", 404, "ig_no_media");
@@ -141,7 +179,6 @@ export async function resolveInstagram(code: string): Promise<ResolvedInstagram>
   // Reels carry their audio inside the video file; offer it on its own (extracted, not re-encoded).
   const main = sources.get("video");
   if (main) {
-    const duration = media.video_duration ? Number(media.video_duration) : null;
     const approx = duration ? Math.round((96_000 * duration) / 8) : null;
     sources.set("audio", {
       url: main.url,
@@ -172,9 +209,9 @@ export async function resolveInstagram(code: string): Promise<ResolvedInstagram>
     platform: "instagram",
     id: code,
     title,
-    author: author ? `@${author}` : "",
-    duration: media.video_duration ? Number(media.video_duration) : null,
-    thumbnail: media.display_url ?? null,
+    author,
+    duration,
+    thumbnail,
     options,
     defaultKind: options.some((o) => o.kind === "video") ? "video" : "image",
   };

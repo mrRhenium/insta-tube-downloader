@@ -153,7 +153,8 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
         return;
       }
       const a = document.createElement("a");
-      a.href = `/api/download?${qs}`;
+      // Some downloads come with a ready-made link; others stream through our own endpoint.
+      a.href = typeof data.downloadUrl === "string" ? data.downloadUrl : `/api/download?${qs}`;
       a.download = "";
       a.rel = "noopener";
       document.body.appendChild(a);

@@ -1,6 +1,7 @@
 import { jsonError } from "@/lib/server/api";
 import { AppError } from "@/lib/server/errors";
 import { resolveInstagram } from "@/lib/server/instagram";
+import { rapidApiEnabled, rapidYouTubeInfo } from "@/lib/server/rapidapi";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import type { Platform } from "@/types";
 import { parseInstagram, parseYouTube } from "@/lib/utils/validators";
@@ -29,6 +30,19 @@ export async function GET(req: Request) {
           "bad_link",
         );
       }
+
+      // Preferred: the RapidAPI service (all qualities, MP3). If it is unavailable or out of
+      // credits, fall back to reading YouTube directly (fewer qualities, may be blocked).
+      if (rapidApiEnabled()) {
+        try {
+          const info = await rapidYouTubeInfo(parsed.id, parsed.isMusic);
+          return Response.json(info, { headers: { "cache-control": "no-store" } });
+        } catch (err) {
+          if (err instanceof AppError) throw err; // e.g. "video unavailable": no point retrying elsewhere
+          console.error("RapidAPI info failed, falling back to direct extraction");
+        }
+      }
+
       const { info } = await resolveYouTube(parsed.id, parsed.isMusic);
       return Response.json(info, { headers: { "cache-control": "no-store" } });
     }
