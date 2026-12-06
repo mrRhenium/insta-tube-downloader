@@ -1,7 +1,7 @@
 import { jsonError } from "@/lib/server/api";
 import { AppError } from "@/lib/server/errors";
 import { resolveInstagram } from "@/lib/server/instagram";
-import { rapidApiEnabled, rapidYouTubeInfo } from "@/lib/server/rapidapi";
+import { ApiUnavailable, rapidApiEnabled, rapidYouTubeInfo } from "@/lib/server/rapidapi";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import type { Platform } from "@/types";
 import { parseInstagram, parseYouTube } from "@/lib/utils/validators";
@@ -33,18 +33,35 @@ export async function GET(req: Request) {
 
       // Preferred: the RapidAPI service (all qualities, MP3). If it is unavailable or out of
       // credits, fall back to reading YouTube directly (fewer qualities, may be blocked).
+      let apiSaidNotFound = false;
       if (rapidApiEnabled()) {
         try {
           const info = await rapidYouTubeInfo(parsed.id, parsed.isMusic);
           return Response.json(info, { headers: { "cache-control": "no-store" } });
         } catch (err) {
-          if (err instanceof AppError) throw err; // e.g. "video unavailable": no point retrying elsewhere
-          console.error("RapidAPI info failed, falling back to direct extraction");
+          if (err instanceof AppError) throw err;
+          apiSaidNotFound = err instanceof ApiUnavailable && err.notFound;
+          console.error(
+            `RapidAPI info failed (${apiSaidNotFound ? "not found" : "unavailable"}), falling back to direct extraction`,
+          );
         }
       }
 
-      const { info } = await resolveYouTube(parsed.id, parsed.isMusic);
-      return Response.json(info, { headers: { "cache-control": "no-store" } });
+      try {
+        const { info } = await resolveYouTube(parsed.id, parsed.isMusic);
+        return Response.json(info, { headers: { "cache-control": "no-store" } });
+      } catch (err) {
+        // The API and the direct method both failed. If the API said "not found", that is the
+        // clearest message for the visitor (the direct method mostly reports bot-checks).
+        if (apiSaidNotFound) {
+          throw new AppError(
+            "Couldn't find this video. It may be private, deleted, age-restricted or unavailable.",
+            404,
+            "yt_unavailable",
+          );
+        }
+        throw err;
+      }
     }
 
     const parsed = parseInstagram(link);

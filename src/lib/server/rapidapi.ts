@@ -28,9 +28,12 @@ export const rapidApiEnabled = () => apiKeys().length > 0;
 export class ApiUnavailable extends Error {
   /** How long to leave this key alone before trying it again. */
   cooldownMs: number;
-  constructor(message: string, cooldownMs = 60_000) {
+  /** The API said it can't find the video. That can be true, or the API's own fetch of YouTube failed. */
+  notFound: boolean;
+  constructor(message: string, cooldownMs = 60_000, notFound = false) {
     super(message);
     this.cooldownMs = cooldownMs;
+    this.notFound = notFound;
   }
 }
 
@@ -150,14 +153,22 @@ export async function rapidYouTubeInfo(id: string, isMusic = false): Promise<Med
   const hit = infoCache.get(id);
   if (hit) return withMusic(hit);
 
-  const { status, data } = await call(`/youtube/info?url=${encodeURIComponent(watchUrl(id))}`);
-  if (status >= 400 || !data?.ok) {
-    throw new AppError(
-      "Couldn't find this video. It may be private, deleted, age-restricted or unavailable.",
-      404,
-      "yt_unavailable",
+  // "fetch.error" is what the API says both for a video that doesn't exist and when its own
+  // request to YouTube fails. So retry once, and if it still fails let the caller try another way
+  // before telling the visitor the video is gone.
+  let data: any = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
+    const res = await call(`/youtube/info?url=${encodeURIComponent(watchUrl(id))}`);
+    if (res.status < 400 && res.data?.ok) {
+      data = res.data;
+      break;
+    }
+    console.warn(
+      `[rapidapi] info ${id}: attempt ${attempt + 1} -> ${res.status} ${String(res.data?.detail ?? "").slice(0, 80)}`,
     );
   }
+  if (!data) throw new ApiUnavailable("The API couldn't fetch this video", 0, true);
 
   const seen = new Set<string>();
   const videos: DownloadOption[] = [];
