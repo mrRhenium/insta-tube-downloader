@@ -13,7 +13,20 @@ import type { DownloadOption, MediaInfo } from "@/types";
  * those replies, so they don't count against RapidAPI's bandwidth allowance.
  */
 
-const HOST = process.env.RAPIDAPI_HOST || "instagram-tiktok-youtube-downloader.p.rapidapi.com";
+const DEFAULT_HOST = "instagram-tiktok-youtube-downloader.p.rapidapi.com";
+
+/** Cleans a pasted host: no quotes, spaces, "https://" or trailing slash. */
+function cleanHost(value: string | undefined): string {
+  return (value ?? "")
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .trim();
+}
+
+const CONFIGURED_HOST = cleanHost(process.env.RAPIDAPI_HOST);
+let HOST = CONFIGURED_HOST || DEFAULT_HOST;
 const MAX_REPLY_BYTES = 1024 * 1024; // refuse anything bigger, so a file can never stream through RapidAPI
 const LOW_CREDITS = 20;
 
@@ -28,8 +41,9 @@ export const rapidApiEnabled = () => apiKeys().length > 0;
 export function apiStatus() {
   return {
     keysConfigured: apiKeys().length,
-    hostConfigured: Boolean(process.env.RAPIDAPI_HOST),
+    hostConfigured: Boolean(CONFIGURED_HOST),
     host: HOST,
+    defaultHost: DEFAULT_HOST,
   };
 }
 
@@ -147,6 +161,14 @@ async function callWithKey(
     data = JSON.parse(text);
   } catch {
     /* not JSON */
+  }
+
+  // RapidAPI's gateway says this when the host name isn't a real API (a typo in RAPIDAPI_HOST).
+  // Switch to the built-in host and repeat the call once.
+  if (res.status === 404 && /API doesn't exist/i.test(String(data?.message ?? "")) && HOST !== DEFAULT_HOST) {
+    console.error(`[rapidapi] host "${HOST}" is not a valid API, switching to the default host`);
+    HOST = DEFAULT_HOST;
+    return callWithKey(key, keyNumber, path, init);
   }
   return { status: res.status, data };
 }
