@@ -16,6 +16,10 @@ export class TTLCache<T> {
     return hit.value;
   }
 
+  delete(key: string) {
+    this.store.delete(key);
+  }
+
   set(key: string, value: T) {
     if (this.store.size >= this.maxEntries) {
       const oldest = this.store.keys().next().value;

@@ -9,6 +9,8 @@ export interface InstagramSource {
   ext: string;
   mime: string;
   option: DownloadOption;
+  /** When set, the file is produced from `url` instead of downloaded as-is. */
+  transform?: "extract-audio";
 }
 
 export interface ResolvedInstagram {
@@ -121,6 +123,30 @@ export async function resolveInstagram(code: string): Promise<ResolvedInstagram>
     };
     sources.set(r.id, { url: r.url, size: sizes[i], ext, mime: r.kind === "video" ? "video/mp4" : "image/jpeg", option });
   });
+
+  // Reels carry their audio inside the video file; offer it on its own (extracted, not re-encoded).
+  const main = sources.get("video");
+  if (main) {
+    const duration = media.video_duration ? Number(media.video_duration) : null;
+    const approx = duration ? Math.round((96_000 * duration) / 8) : null;
+    sources.set("audio", {
+      url: main.url,
+      size: approx,
+      ext: "m4a",
+      mime: "audio/mp4",
+      transform: "extract-audio",
+      option: {
+        id: "audio",
+        kind: "audio",
+        label: "Audio only",
+        ext: "m4a",
+        size: approx,
+        sizeApprox: approx != null,
+        hasAudio: true,
+        note: "AAC · extracted from the reel",
+      },
+    });
+  }
 
   const options = [...sources.values()].map((s) => s.option);
   const info: MediaInfo = {

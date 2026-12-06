@@ -359,11 +359,6 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
                   </section>
                 )}
 
-                {kind === "video" && platform === "instagram" && !options.some((o) => o.kind === "audio") && (
-                  <Text type="secondary" className="text-xs">
-                    Audio-only download isn&apos;t available for Instagram. The video file includes the sound.
-                  </Text>
-                )}
               </>
             )}
 

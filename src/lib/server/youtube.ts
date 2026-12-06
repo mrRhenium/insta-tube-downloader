@@ -10,6 +10,8 @@ export interface ResolvedSource {
   ext: string;
   mime: string;
   option: DownloadOption;
+  /** When set, the file is produced from `url` instead of downloaded as-is. */
+  transform?: "extract-audio";
 }
 
 export interface ResolvedYouTube {
@@ -35,16 +37,27 @@ function getInnertube() {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fmt = any;
 
+/**
+ * Fetches player data for one client. YouTube answers inconsistently (the ANDROID client only
+ * includes the 360p file in some responses), so retry until the response has what we need.
+ */
 async function loadClient(yt: Innertube, id: string, client: "IOS" | "ANDROID") {
-  // The very first request on a cold server sometimes fails, so try twice.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const hasUsable = (info: Awaited<ReturnType<Innertube["getBasicInfo"]>>) =>
+    client === "ANDROID"
+      ? Boolean(info.streaming_data?.formats?.some((f: Fmt) => f.url))
+      : Boolean(info.streaming_data?.adaptive_formats?.length);
+
+  let best: Awaited<ReturnType<Innertube["getBasicInfo"]>> | null = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      return await yt.getBasicInfo(id, { client });
+      const info = await yt.getBasicInfo(id, { client });
+      best = info;
+      if (hasUsable(info)) return info;
     } catch {
       /* retry */
     }
   }
-  return null;
+  return best;
 }
 
 function codecRank(mime: string): number {
@@ -204,6 +217,33 @@ export async function resolveYouTube(id: string, isMusic = false): Promise<Resol
       }
     }),
   );
+
+  // YouTube often refuses to serve audio-only streams to servers. The 360p file always contains
+  // an audio track, so offer that audio (extracted without re-encoding) as a fallback.
+  if (![...sources.values()].some((s) => s.option.kind === "audio")) {
+    const muxedSource = [...sources.values()].find((s) => s.option.kind === "video" && s.option.hasAudio);
+    if (muxedSource) {
+      const approx = duration ? Math.round((96_000 * duration) / 8) : null;
+      const optionId = `a${muxedSource.option.id}`;
+      sources.set(optionId, {
+        url: muxedSource.url,
+        size: approx,
+        ext: "m4a",
+        mime: "audio/mp4",
+        transform: "extract-audio",
+        option: {
+          id: optionId,
+          kind: "audio",
+          label: "Standard quality",
+          ext: "m4a",
+          size: approx,
+          sizeApprox: approx != null,
+          hasAudio: true,
+          note: "AAC · extracted from the video",
+        },
+      });
+    }
+  }
 
   const options = [...sources.values()].map((s) => s.option);
   if (options.length === 0) {

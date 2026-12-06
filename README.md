@@ -48,9 +48,8 @@ public/assets/              # Logo / favicon source images
 
 ## Known limitations (by design of the no-ffmpeg approach)
 
-- YouTube only serves **360p with sound** as a single file. 480p–4K are **video-only** (clearly labelled); use the Audio tab for sound.
-- Audio is **M4A (AAC)** or WebM (Opus), not converted to MP3.
-- Instagram: public posts only, single original quality, no audio-only.
-- YouTube/Instagram may block datacenter IPs (including Vercel's) at times, which shows a friendly error. This is not fixable in pure JS.
+- YouTube only serves **360p with sound** as a single file. Higher qualities are video-only (clearly labelled) and YouTube often refuses them to servers, so many videos show only 360p.
+- **Audio** is either a direct M4A/WebM stream, or (when YouTube blocks those) the audio track **extracted from the 360p file** and saved as M4A. Extraction copies the AAC audio without re-encoding (via `mediabunny`); nothing is converted to MP3.
+- Instagram: public posts only, single original quality. "Audio only" is extracted from the reel's video file.
+- YouTube/Instagram may block datacenter IPs (including Vercel's) at times, which shows a friendly error.
 - Please respect creators and each platform's terms. Download only what you have rights to.
-# InstaTubeDownloader

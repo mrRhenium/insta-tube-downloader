@@ -1,6 +1,7 @@
 import { jsonError } from "@/lib/server/api";
 import { AppError } from "@/lib/server/errors";
 import { resolveInstagram } from "@/lib/server/instagram";
+import { getExtractedAudio } from "@/lib/server/audio";
 import { MAX_DOWNLOAD_BYTES } from "@/constants/limits";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { contentDisposition, probe, safeFileName, streamRanged, YT_USER_AGENT } from "@/lib/server/stream";
@@ -62,6 +63,23 @@ export async function GET(req: Request) {
         413,
         "too_large",
       );
+    }
+
+    if (source.transform === "extract-audio") {
+      const headers: Record<string, string> = userAgent ? { "user-agent": userAgent } : {};
+      const audio = await getExtractedAudio(`${platform}:${id}:${opt}`, source.url, headers);
+      if (checkOnly) {
+        return Response.json({ ok: true, size: audio.byteLength }, { headers: { "cache-control": "no-store" } });
+      }
+      return new Response(audio as BodyInit, {
+        headers: {
+          "content-type": source.mime,
+          "content-length": String(audio.byteLength),
+          "content-disposition": contentDisposition(`${safeFileName(title)} (Audio).${source.ext}`),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }
 
     if (checkOnly) {
