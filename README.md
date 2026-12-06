@@ -57,6 +57,10 @@ How it is used (free plan: 1,000 credits / month, hard limit):
 | Tap Download on YouTube | `POST /youtube/download` (one quality, or MP3) | 15 |
 | Instagram, only if Instagram refuses our server | `GET /fetch` | ~2 |
 
+Optional backup key: set `RAPIDAPI_KEY_2` (a second account subscribed to the same API). Keys are tried in order
+(`RAPIDAPI_KEY`, then `RAPIDAPI_KEY_2`); a key that fails or is out of credits is skipped for a few minutes. If both fail,
+YouTube falls back to direct extraction. Note: RapidAPI/providers may not allow several free accounts to get around plan limits.
+
 So the free plan covers roughly 55-60 YouTube downloads a month. Instagram is read directly first (free); the API is only a backup.
 If the API is unreachable, out of credits or the key is wrong, YouTube falls back to direct extraction automatically.
 Only small JSON replies go through RapidAPI (anything over 1 MB is refused); files are fetched from the links in those replies, so

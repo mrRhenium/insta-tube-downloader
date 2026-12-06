@@ -17,10 +17,26 @@ const HOST = process.env.RAPIDAPI_HOST || "instagram-tiktok-youtube-downloader.p
 const MAX_REPLY_BYTES = 1024 * 1024; // refuse anything bigger, so a file can never stream through RapidAPI
 const LOW_CREDITS = 20;
 
-export const rapidApiEnabled = () => Boolean(process.env.RAPIDAPI_KEY);
+/** Keys are tried in this order: RAPIDAPI_KEY first, then RAPIDAPI_KEY_2. */
+function apiKeys(): string[] {
+  return [process.env.RAPIDAPI_KEY, process.env.RAPIDAPI_KEY_2].map((k) => k?.trim() ?? "").filter(Boolean);
+}
+
+export const rapidApiEnabled = () => apiKeys().length > 0;
 
 /** The API can't be used right now (quota used up, bad key, network). Callers fall back to other methods. */
-export class ApiUnavailable extends Error {}
+export class ApiUnavailable extends Error {
+  /** How long to leave this key alone before trying it again. */
+  cooldownMs: number;
+  constructor(message: string, cooldownMs = 60_000) {
+    super(message);
+    this.cooldownMs = cooldownMs;
+  }
+}
+
+// Keys that just failed are skipped for a while, so a used-up key doesn't slow down every request.
+// (Per serverless instance, best effort.)
+const cooldownUntil = new Map<number, number>();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -43,13 +59,12 @@ async function readCapped(res: Response): Promise<string> {
   return text + decoder.decode();
 }
 
-async function call(
+async function callWithKey(
+  key: string,
+  keyNumber: number,
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number } = {},
+  init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number },
 ): Promise<{ status: number; data: any }> {
-  const key = process.env.RAPIDAPI_KEY;
-  if (!key) throw new ApiUnavailable("RAPIDAPI_KEY is not set");
-
   let res: Response;
   try {
     res = await fetch(`https://${HOST}${path}`, {
@@ -64,20 +79,23 @@ async function call(
       signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
     });
   } catch {
-    throw new ApiUnavailable("Could not reach the API");
+    throw new ApiUnavailable("Could not reach the API", 60_000);
   }
 
   const header = res.headers.get("x-ratelimit-credits-remaining");
   const remaining = header == null ? NaN : Number(header);
   if (Number.isFinite(remaining) && remaining < LOW_CREDITS * 5) {
-    console.warn(`[rapidapi] only ${remaining} credits left this month`);
+    console.warn(`[rapidapi] key #${keyNumber}: only ${remaining} credits left this month`);
   }
 
-  // Quota used up, wrong key, not subscribed, or the API itself is failing: let callers fall back.
+  // Quota used up, wrong key, not subscribed, or the API itself is failing.
   if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
     await res.body?.cancel().catch(() => {});
-    console.error(`[rapidapi] ${path.split("?")[0]} -> ${res.status} (credits left: ${Number.isFinite(remaining) ? remaining : "unknown"})`);
-    throw new ApiUnavailable(`API answered ${res.status}`);
+    console.error(
+      `[rapidapi] key #${keyNumber}: ${path.split("?")[0]} -> ${res.status} (credits left: ${Number.isFinite(remaining) ? remaining : "unknown"})`,
+    );
+    const cooldown = res.status >= 500 ? 60_000 : res.status === 429 ? 5 * 60_000 : 15 * 60_000;
+    throw new ApiUnavailable(`API answered ${res.status}`, cooldown);
   }
 
   const text = await readCapped(res);
@@ -88,6 +106,34 @@ async function call(
     /* not JSON */
   }
   return { status: res.status, data };
+}
+
+/** Tries each configured key in turn. Throws ApiUnavailable only when none of them can answer. */
+async function call(
+  path: string,
+  init: { method?: "GET" | "POST"; body?: unknown; timeoutMs?: number } = {},
+): Promise<{ status: number; data: any }> {
+  const keys = apiKeys();
+  if (keys.length === 0) throw new ApiUnavailable("No RapidAPI key is set");
+
+  const now = Date.now();
+  const order = keys.map((key, index) => ({ key, index })).filter(({ index }) => (cooldownUntil.get(index) ?? 0) <= now);
+  // If every key is cooling down, still try them all rather than giving up without asking.
+  const attempts = order.length > 0 ? order : keys.map((key, index) => ({ key, index }));
+
+  let lastError: ApiUnavailable | null = null;
+  for (const { key, index } of attempts) {
+    try {
+      const result = await callWithKey(key, index + 1, path, init);
+      cooldownUntil.delete(index);
+      return result;
+    } catch (err) {
+      if (!(err instanceof ApiUnavailable)) throw err;
+      cooldownUntil.set(index, Date.now() + err.cooldownMs);
+      lastError = err;
+    }
+  }
+  throw lastError ?? new ApiUnavailable("RapidAPI is unavailable");
 }
 
 /* ------------------------------- YouTube ------------------------------- */
