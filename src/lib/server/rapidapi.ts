@@ -24,6 +24,42 @@ function apiKeys(): string[] {
 
 export const rapidApiEnabled = () => apiKeys().length > 0;
 
+/** Non-secret setup summary, for the /api/health check. */
+export function apiStatus() {
+  return {
+    keysConfigured: apiKeys().length,
+    hostConfigured: Boolean(process.env.RAPIDAPI_HOST),
+    host: HOST,
+  };
+}
+
+/** One cheap test call per configured key. Reports what each key got, never the key. */
+export async function rapidApiProbe() {
+  const results: Array<{ key: number; status?: number; detail?: string; credits?: string | null; error?: string }> = [];
+  const keys = apiKeys();
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      const res = await fetch(`https://${HOST}/youtube/info?url=${encodeURIComponent(watchUrl("jNQXAC9IVRw"))}`, {
+        headers: { "x-rapidapi-key": keys[i], "x-rapidapi-host": HOST },
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      });
+      const text = (await res.text()).slice(0, 4000);
+      let detail = "";
+      try {
+        const j = JSON.parse(text);
+        detail = j?.ok ? "ok" : String(j?.detail ?? j?.message ?? "").slice(0, 120);
+      } catch {
+        detail = "non-JSON reply";
+      }
+      results.push({ key: i + 1, status: res.status, detail, credits: res.headers.get("x-ratelimit-credits-remaining") });
+    } catch (e) {
+      results.push({ key: i + 1, error: e instanceof Error ? e.name : "failed" });
+    }
+  }
+  return results;
+}
+
 /** The API can't be used right now (quota used up, bad key, network). Callers fall back to other methods. */
 export class ApiUnavailable extends Error {
   /** How long to leave this key alone before trying it again. */
@@ -93,11 +129,15 @@ async function callWithKey(
 
   // Quota used up, wrong key, not subscribed, or the API itself is failing.
   if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
-    await res.body?.cancel().catch(() => {});
+    const snippet = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 160);
+    const limitHeaders = [...res.headers.entries()]
+      .filter(([k]) => /^(x-ratelimit|retry-after)/i.test(k))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(" ");
     console.error(
-      `[rapidapi] key #${keyNumber}: ${path.split("?")[0]} -> ${res.status} (credits left: ${Number.isFinite(remaining) ? remaining : "unknown"})`,
+      `[rapidapi] key #${keyNumber}: ${path.split("?")[0]} -> ${res.status} | ${snippet || "(empty)"} | ${limitHeaders || "no limit headers"}`,
     );
-    const cooldown = res.status >= 500 ? 60_000 : res.status === 429 ? 5 * 60_000 : 15 * 60_000;
+    const cooldown = res.status >= 500 ? 60_000 : res.status === 429 ? 60_000 : 15 * 60_000;
     throw new ApiUnavailable(`API answered ${res.status}`, cooldown);
   }
 
@@ -165,7 +205,7 @@ export async function rapidYouTubeInfo(id: string, isMusic = false): Promise<Med
       break;
     }
     console.warn(
-      `[rapidapi] info ${id}: attempt ${attempt + 1} -> ${res.status} ${String(res.data?.detail ?? "").slice(0, 80)}`,
+      `[rapidapi] info ${id}: attempt ${attempt + 1} -> ${res.status} ${JSON.stringify(res.data ?? null).slice(0, 160)}`,
     );
   }
   if (!data) throw new ApiUnavailable("The API couldn't fetch this video", 0, true);
