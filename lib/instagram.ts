@@ -1,0 +1,140 @@
+import { TTLCache } from "./cache";
+import { AppError } from "./errors";
+import { probe } from "./stream";
+import type { DownloadOption, MediaInfo } from "./types";
+
+export interface InstagramSource {
+  url: string;
+  size: number | null;
+  ext: string;
+  mime: string;
+  option: DownloadOption;
+}
+
+export interface ResolvedInstagram {
+  info: MediaInfo;
+  sources: Map<string, InstagramSource>;
+}
+
+const cache = new TTLCache<ResolvedInstagram>(10 * 60_000);
+
+const USER_AGENT =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function loadMedia(code: string): Promise<any> {
+  let html: string;
+  try {
+    const res = await fetch(`https://www.instagram.com/reel/${code}/embed/captioned/`, {
+      headers: { "user-agent": USER_AGENT, "accept-language": "en-US,en;q=0.9" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 404) throw new AppError("This post wasn't found. Check the link.", 404, "ig_missing");
+    if (!res.ok) throw new AppError("Instagram didn't respond. Please try again.", 502, "ig_error");
+    html = await res.text();
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError("Couldn't reach Instagram. Please try again in a moment.", 502, "ig_unreachable");
+  }
+
+  const m = html.match(/"contextJSON":"((?:[^"\\]|\\.)*)"/);
+  if (!m) {
+    throw new AppError(
+      "Instagram didn't return this post. It may be private, deleted, or Instagram is blocking our server.",
+      404,
+      "ig_no_data",
+    );
+  }
+  try {
+    const ctx = JSON.parse(JSON.parse(`"${m[1]}"`));
+    const media = ctx?.gql_data?.shortcode_media;
+    if (!media) throw new Error("no media");
+    return media;
+  } catch {
+    throw new AppError(
+      "This post is private, deleted or restricted, so it can't be downloaded.",
+      404,
+      "ig_private",
+    );
+  }
+}
+
+async function safeProbe(url: string): Promise<number | null> {
+  try {
+    return (await probe(url)).total;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveInstagram(code: string): Promise<ResolvedInstagram> {
+  const cached = cache.get(code);
+  if (cached) return cached;
+
+  const media = await loadMedia(code);
+  const caption: string = media.edge_media_to_caption?.edges?.[0]?.node?.text ?? "";
+  const author: string = media.owner?.username ?? "";
+  const title =
+    caption.split("\n")[0].trim().slice(0, 110) ||
+    (media.is_video ? `Instagram Reel${author ? ` by @${author}` : ""}` : `Instagram post${author ? ` by @${author}` : ""}`);
+
+  type Raw = { id: string; kind: "video" | "image"; label: string; url: string };
+  const raw: Raw[] = [];
+
+  const children: any[] = media.edge_sidecar_to_children?.edges?.map((e: any) => e.node) ?? [];
+  if (children.length > 0) {
+    children.forEach((c, i) => {
+      if (c.is_video && c.video_url) raw.push({ id: `item-${i}`, kind: "video", label: `Video ${i + 1}`, url: c.video_url });
+      else if (c.display_url) raw.push({ id: `item-${i}`, kind: "image", label: `Photo ${i + 1}`, url: c.display_url });
+    });
+  } else {
+    if (media.is_video && media.video_url) {
+      raw.push({ id: "video", kind: "video", label: "Original quality", url: media.video_url });
+    }
+    if (media.display_url) {
+      raw.push({
+        id: "image",
+        kind: "image",
+        label: media.is_video ? "Cover image" : "Photo",
+        url: media.display_url,
+      });
+    }
+  }
+
+  if (raw.length === 0) {
+    throw new AppError("No downloadable media was found in this post.", 404, "ig_no_media");
+  }
+
+  const sizes = await Promise.all(raw.map((r) => safeProbe(r.url)));
+  const sources = new Map<string, InstagramSource>();
+  raw.forEach((r, i) => {
+    const ext = r.kind === "video" ? "mp4" : "jpg";
+    const option: DownloadOption = {
+      id: r.id,
+      kind: r.kind,
+      label: r.label,
+      ext,
+      size: sizes[i],
+      hasAudio: r.kind === "video",
+      note: r.kind === "video" ? "Video + sound" : "Image",
+    };
+    sources.set(r.id, { url: r.url, size: sizes[i], ext, mime: r.kind === "video" ? "video/mp4" : "image/jpeg", option });
+  });
+
+  const options = [...sources.values()].map((s) => s.option);
+  const info: MediaInfo = {
+    platform: "instagram",
+    id: code,
+    title,
+    author: author ? `@${author}` : "",
+    duration: media.video_duration ? Number(media.video_duration) : null,
+    thumbnail: media.display_url ?? null,
+    options,
+    defaultKind: options.some((o) => o.kind === "video") ? "video" : "image",
+  };
+
+  const value = { info, sources };
+  cache.set(code, value);
+  return value;
+}

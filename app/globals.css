@@ -1,0 +1,68 @@
+/* Tailwind: theme + utilities only (no preflight) so it doesn't fight Ant Design's own reset. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0b14;
+  --fg: #ffffff;
+  --muted: rgba(255, 255, 255, 0.6);
+  --line: rgba(255, 255, 255, 0.1);
+  --soft: rgba(255, 255, 255, 0.05);
+  --header-bg: rgba(11, 11, 20, 0.8);
+  --glow-1: rgba(255, 45, 85, 0.16);
+  --glow-2: rgba(131, 58, 180, 0.18);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4fa;
+  --fg: #14141f;
+  --muted: rgba(20, 20, 31, 0.62);
+  --line: rgba(20, 20, 31, 0.1);
+  --soft: rgba(20, 20, 31, 0.04);
+  --header-bg: rgba(244, 244, 250, 0.85);
+  --glow-1: rgba(255, 45, 85, 0.1);
+  --glow-2: rgba(131, 58, 180, 0.1);
+}
+
+@theme inline {
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+  --color-header: var(--header-bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(900px 500px at 10% -10%, var(--glow-1), transparent 60%),
+    radial-gradient(800px 500px at 100% 0%, var(--glow-2), transparent 60%),
+    var(--bg);
+  color: var(--fg);
+  background-attachment: fixed;
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+}
