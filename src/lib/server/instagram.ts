@@ -91,6 +91,8 @@ interface Normalized {
   duration: number | null;
   thumbnail: string | null;
   raw: Array<{ id: string; kind: "video" | "image"; label: string; url: string }>;
+  /** The post is a video/reel but Instagram's data had no link to the video file. */
+  videoMissing?: boolean;
 }
 
 /** Turns Instagram's embed data into our simple shape. */
@@ -117,12 +119,15 @@ function fromEmbed(media: any): Normalized {
     }
   }
 
+  const hasVideoItem = raw.some((r) => r.kind === "video");
+  const isVideoPost = Boolean(media.is_video) || children.some((c) => c.is_video);
   return {
     title,
     author: author ? `@${author}` : "",
     duration: media.video_duration ? Number(media.video_duration) : null,
     thumbnail: media.display_url ?? null,
     raw,
+    videoMissing: isVideoPost && !hasVideoItem,
   };
 }
 
@@ -131,23 +136,35 @@ function fromEmbed(media: any): Normalized {
  * the RapidAPI service is used as a backup when a key is configured.
  */
 async function loadNormalized(code: string): Promise<Normalized> {
+  let local: Normalized | null = null;
+  let localError: unknown = null;
   try {
-    return fromEmbed(await loadMedia(code));
+    local = fromEmbed(await loadMedia(code));
+    // Instagram often sends a reel's details without the video link (only the cover image).
+    // That is not a real answer, so ask the API for the video.
+    if (!local.videoMissing) return local;
   } catch (err) {
-    if (!rapidApiEnabled()) throw err;
+    localError = err;
+  }
+
+  if (rapidApiEnabled()) {
     try {
       const api = await rapidInstagram(code);
       return {
         title: api.title,
         author: api.author ? `@${api.author.replace(/^@/, "")}` : "",
-        duration: api.duration,
-        thumbnail: api.thumbnail,
+        duration: api.duration ?? local?.duration ?? null,
+        thumbnail: api.thumbnail ?? local?.thumbnail ?? null,
         raw: api.items,
       };
-    } catch {
-      throw err;
+    } catch (err) {
+      console.error("RapidAPI Instagram failed:", err instanceof Error ? err.message : err);
     }
   }
+
+  // The API couldn't help: show whatever Instagram gave us (e.g. the cover image) if anything.
+  if (local) return local;
+  throw localError;
 }
 
 export async function resolveInstagram(code: string): Promise<ResolvedInstagram> {
