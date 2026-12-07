@@ -13,7 +13,7 @@ export default function SiteHeader() {
             <span className="text-lg font-bold leading-[1.1] tracking-tight text-fg">
               Insta<span className="text-[#ff3d6e]">Tube</span>
             </span>
-            <span className="mt-px whitespace-nowrap text-[10px] leading-tight font-medium tracking-wide text-muted">@Powered by Kavita Jagetiya</span>
+            <span className="mt-px whitespace-nowrap text-[10px] leading-tight font-medium tracking-wide text-muted">Powered by mrRhenium</span>
           </span>
         </Link>
         <div className="flex items-center gap-2">
