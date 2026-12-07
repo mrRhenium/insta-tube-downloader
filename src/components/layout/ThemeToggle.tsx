@@ -13,7 +13,6 @@ export default function ThemeToggle() {
     <Tooltip title={label} placement="bottomRight">
       <Button
         shape="circle"
-        size="large"
         onClick={toggle}
         aria-label={label}
         icon={isDark ? <SunFilled style={{ color: "#fadb14" }} /> : <MoonFilled style={{ color: "#6a5cff" }} />}

@@ -67,12 +67,25 @@ export default function HomeContent() {
   return (
     <div className="pt-4 sm:pt-8">
       <div className="mb-6 text-center">
-        <Title level={1} className="!mb-2 !text-3xl sm:!text-4xl">
-          Download videos &amp; audio
+        <Title level={1} className="!mb-2 !text-[1.7rem] !leading-tight sm:!text-4xl">
+          Download videos{" "}
+          <span
+            className="bg-clip-text text-transparent"
+            style={{ backgroundImage: "linear-gradient(90deg, #ff3d6e, #b44dff)" }}
+          >
+            &amp; audio
+          </span>
         </Title>
-        <Paragraph type="secondary" className="!mb-0 text-base">
+        <Paragraph type="secondary" className="!mb-3 text-base">
           Pick where your link comes from. Fast, free and made for your phone.
         </Paragraph>
+        <div className="flex flex-wrap justify-center gap-2">
+          {["Free", "No sign-up", "Up to 4K", "MP3 / M4A audio"].map((t) => (
+            <Tag key={t} variant="filled" className="!m-0">
+              {t}
+            </Tag>
+          ))}
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

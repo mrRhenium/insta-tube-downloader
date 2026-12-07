@@ -3,6 +3,7 @@
 import {
   ArrowLeftOutlined,
   AudioOutlined,
+  CloseCircleFilled,
   CopyOutlined,
   LinkOutlined,
   PictureOutlined,
@@ -186,7 +187,12 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="relative flex flex-col gap-5">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-56 w-[120%] -translate-x-1/2 opacity-30 blur-3xl"
+        style={{ background: `radial-gradient(closest-side, ${cfg.accent}, transparent)` }}
+      />
       <div className="flex items-center gap-3">
         <Link href="/" aria-label="Back to home">
           <Button shape="circle" icon={<ArrowLeftOutlined />} />
@@ -229,7 +235,29 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
             }}
             placeholder={cfg.placeholder}
             prefix={<LinkOutlined className="text-muted" />}
-            allowClear
+            suffix={
+              url ? (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  aria-label="Clear link"
+                  className="grid h-6 w-6 cursor-pointer place-items-center border-0 bg-transparent p-0 text-muted"
+                >
+                  <CloseCircleFilled />
+                </button>
+              ) : (
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CopyOutlined />}
+                  onClick={pasteFromClipboard}
+                  disabled={status === "loading"}
+                  className="!font-semibold !text-[#ff3d6e]"
+                >
+                  Paste
+                </Button>
+              )
+            }
             status={error ? "error" : undefined}
             inputMode="url"
             autoCapitalize="off"
@@ -256,25 +284,41 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
             />
           )}
 
-          <div className="grid grid-cols-[auto_1fr] gap-2.5">
-            <Button size="large" icon={<CopyOutlined />} onClick={pasteFromClipboard} disabled={status === "loading"}>
-              Paste
-            </Button>
-            <Button
-              size="large"
-              type="primary"
-              htmlType="submit"
-              icon={<SearchOutlined />}
-              loading={status === "loading"}
-            >
-              Get download links
-            </Button>
-          </div>
+          <Button
+            size="large"
+            type="primary"
+            block
+            htmlType="submit"
+            icon={<SearchOutlined />}
+            loading={status === "loading"}
+            className="!h-12 !border-0 !font-bold !shadow-lg active:scale-[0.99]"
+            style={{ background: cfg.cta }}
+          >
+            Get download links
+          </Button>
         </form>
         <Paragraph type="secondary" className="!mb-0 !mt-3 text-xs">
-          Works with: {cfg.accepts}
+          Works with {cfg.accepts}
         </Paragraph>
       </Card>
+
+      {status === "idle" && !error && (
+        <Card title="How to get the link" size="small">
+          <ol className="m-0 flex list-none flex-col gap-3 p-0">
+            {cfg.steps.map((text, i) => (
+              <li key={text} className="flex items-start gap-3">
+                <span
+                  className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold text-white"
+                  style={{ background: cfg.cta }}
+                >
+                  {i + 1}
+                </span>
+                <span className="text-sm leading-6 text-muted">{text}</span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
 
       <div ref={resultRef} className="scroll-mt-20">
         {status === "loading" && (
@@ -329,8 +373,13 @@ export default function DownloaderPage({ platform }: { platform: Platform }) {
                 onChange={setKind}
                 options={kinds.map((k) => ({
                   value: k,
-                  icon: KIND_META[k].icon,
-                  label: `${KIND_META[k].label} (${options.filter((o) => o.kind === k).length})`,
+                  icon: kinds.length > 2 ? undefined : KIND_META[k].icon,
+                  label: (
+                    <span className="whitespace-nowrap">
+                      {KIND_META[k].label}{" "}
+                      <span className="opacity-60">{options.filter((o) => o.kind === k).length}</span>
+                    </span>
+                  ),
                 }))}
               />
             )}

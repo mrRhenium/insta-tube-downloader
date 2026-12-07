@@ -67,7 +67,14 @@ export default function InstallButton() {
 
   return (
     <>
-      <Button shape="round" size="large" icon={<DownloadOutlined />} onClick={onClick} aria-label="Install the InstaTube app">
+      <Button
+        color="primary"
+        variant="outlined"
+        shape="round"
+        icon={<DownloadOutlined />}
+        onClick={onClick}
+        aria-label="Install the InstaTube app"
+      >
         Install
       </Button>
       <Modal

@@ -16,6 +16,8 @@ export default function OptionRow({
   onDownload: (option: DownloadOption) => void;
 }) {
   const tooLarge = option.size != null && option.size > MAX_DOWNLOAD_BYTES;
+  const height = option.kind === "video" ? parseInt(option.label, 10) || 0 : 0;
+  const badge = height >= 2160 ? "4K" : height >= 1080 ? "Full HD" : height >= 720 ? "HD" : null;
 
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-line bg-soft p-3 sm:p-4">
@@ -24,6 +26,11 @@ export default function OptionRow({
           <Typography.Text strong className="!text-lg">
             {option.label}
           </Typography.Text>
+          {badge && (
+            <Tag className="!m-0" color="magenta">
+              {badge}
+            </Tag>
+          )}
           <Tag className="!m-0 uppercase" variant="filled">
             {option.ext}
           </Tag>
@@ -49,7 +56,7 @@ export default function OptionRow({
         aria-label={`Download ${option.label} ${option.ext}`}
         className="shrink-0"
       >
-        <span className="hidden min-[380px]:inline">{tooLarge ? "Too large" : "Download"}</span>
+        <span className="hidden min-[350px]:inline">{tooLarge ? "Too large" : "Download"}</span>
       </Button>
     </div>
   );
