@@ -75,7 +75,7 @@ export default function InstallButton() {
         onClick={onClick}
         aria-label="Install the InstaTube app"
       >
-        Install
+        <span className="hidden min-[380px]:inline">Install</span>
       </Button>
       <Modal
         open={iosHelp}
