@@ -41,7 +41,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <AntdRegistry>
           <Providers initialTheme={theme}>
-            <div className="flex min-h-dvh flex-col">
+            {/* overflow-x-clip: glows wider than the screen must not make the page pan sideways. */}
+            <div className="flex min-h-dvh flex-col overflow-x-clip">
               <SiteHeader />
               <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-10 pt-4 sm:px-6">{children}</main>
             </div>
